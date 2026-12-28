@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeMask, consensusRect, diffRect, groupMask, keyOut, unionRect } from "../src/puppet.js";
+import { changeMask, consensusRect, diffRect, groupMask, keyOut, unionRect, matchTones } from "../src/puppet.js";
 
 function image(w: number, h: number, fill: [number, number, number]): Uint8ClampedArray {
   const d = new Uint8ClampedArray(w * h * 4);
@@ -153,5 +153,49 @@ describe("marionnette 2D : détourage et suppression de la dominante", () => {
     expect(data[30 * 4 + 1]).toBeGreaterThan(data[30 * 4 + 2]);
     expect([data[100 * 4], data[100 * 4 + 1], data[100 * 4 + 2]]).toEqual([30, 40, 120]);
     expect([data[101 * 4], data[101 * 4 + 1], data[101 * 4 + 2]]).toEqual([52, 100, 162]);
+  });
+});
+
+describe("marionnette 2D : recalage des tons sur la base", () => {
+  it("annule un éclaircissement global sans effacer la zone réellement modifiée", () => {
+    const W = 128;
+    const H = 128;
+    const base = new Uint8ClampedArray(W * H * 4);
+    for (let p = 0; p < W * H; p++) {
+      const v = 30 + ((p * 7) % 200); // tons variés
+      base.set([v, Math.round(v * 0.8), Math.round(v * 0.6), 255], p * 4);
+    }
+    const img = new Uint8ClampedArray(base.length);
+    for (let i = 0; i < base.length; i += 4) {
+      img[i] = Math.min(255, Math.round(base[i] * 1.1 + 6));
+      img[i + 1] = Math.min(255, Math.round(base[i + 1] * 1.08 + 5));
+      img[i + 2] = Math.min(255, Math.round(base[i + 2] * 1.05 + 8));
+      img[i + 3] = 255;
+    }
+    // zone modifiée (bouche ouverte) : sombre, sur 6 % de l'image
+    for (let y = 40; y < 72; y++) for (let x = 48; x < 80; x++) img.set([20, 10, 10, 255], (y * W + x) * 4);
+    matchTones(img, base);
+    let err = 0;
+    let count = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (y >= 40 && y < 72 && x >= 48 && x < 80) continue;
+        const i = (y * W + x) * 4;
+        err += Math.abs(img[i] - base[i]) + Math.abs(img[i + 1] - base[i + 1]) + Math.abs(img[i + 2] - base[i + 2]);
+        count += 3;
+      }
+    }
+    expect(err / count).toBeLessThan(2);
+    // la zone modifiée reste sombre
+    const i = (56 * W + 60) * 4;
+    expect(img[i]).toBeLessThan(60);
+  });
+
+  it("laisse inchangée une image identique à la base", () => {
+    const base = new Uint8ClampedArray(32 * 32 * 4);
+    for (let p = 0; p < 32 * 32; p++) base.set([p % 256, (p * 3) % 256, (p * 5) % 256, 255], p * 4);
+    const img = new Uint8ClampedArray(base);
+    matchTones(img, base);
+    expect(Array.from(img)).toEqual(Array.from(base));
   });
 });

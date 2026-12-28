@@ -1322,7 +1322,7 @@ export class StudioApp {
       el.append(h("h3", null, "Personnage"));
       const label = (m: string) => {
         const puppet = /^assets\/([^/]+)\/marionnette\.json$/.exec(m);
-        return puppet ? `${puppet[1]} (marionnette 2D)` : `${m.replace(/^assets\/models\//, "")} (3D)`;
+        return puppet ? `${puppet[1].charAt(0).toUpperCase()}${puppet[1].slice(1)} (marionnette 2D)` : `${m.replace(/^assets\/models\//, "")} (3D)`;
       };
       const modelSel = h("select", null,
         ...this.models.map((m) => h("option", { value: m, selected: m === cfg.scene.model }, label(m))),

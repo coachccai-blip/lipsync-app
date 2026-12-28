@@ -1,0 +1,48 @@
+{
+  "_doc": "Marionnette 2D « Hal » (pull gris, cravate rouge) : images alignées sur hal_base.png. Zones bouche / yeux détectées automatiquement par différence avec la base. keyColor auto = fond détouré sur la couleur des bords de chaque image.",
+  "version": 1,
+  "base": "hal_base.png",
+  "mouths": {
+    "X": "hal_bouche_X.png",
+    "A": "hal_bouche_A.png",
+    "B": "hal_bouche_B.png",
+    "C": "hal_bouche_C.png",
+    "D": "hal_bouche_D.png",
+    "E": "hal_bouche_E.png",
+    "F": "hal_bouche_F.png",
+    "G": "hal_bouche_G.png",
+    "H": "hal_bouche_H.png"
+  },
+  "eyes": {
+    "half": "hal_yeux_mi_clos.png",
+    "closed": "hal_yeux_fermes.png"
+  },
+  "emotions": {
+    "enjoué": "hal_emotion_enjoue.png",
+    "surpris": "hal_emotion_surpris.png",
+    "sérieux": "hal_emotion_serieux.png",
+    "pensif": "hal_emotion_pensif.png"
+  },
+  "gaze": {
+    "left": "hal_regard_gauche.png",
+    "right": "hal_regard_droite.png",
+    "up": "hal_regard_haut.png"
+  },
+  "mouthsSmile": {
+    "X": "hal_bouche_X_sourire.png",
+    "B": "hal_bouche_B_sourire.png",
+    "D": "hal_bouche_D_sourire.png"
+  },
+  "smileEmotions": [
+    "enjoué"
+  ],
+  "hands": {
+    "salut": "hal_main_levee.png",
+    "explication": "hal_mains_ouvertes.png",
+    "index": "hal_main_index.png",
+    "approbation": "hal_main_pouce.png"
+  },
+  "keyColor": "auto",
+  "keyTolerance": 0.12,
+  "regions": null
+}

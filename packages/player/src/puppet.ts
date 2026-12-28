@@ -33,6 +33,8 @@ export interface PuppetManifest {
   keyColor?: string | "auto" | null;
   keyTolerance?: number;
   regions?: { mouth: Rect; eyes: Rect } | null;
+  /** Recalage des tons de chaque image sur la base (défaut : activé ; false pour le désactiver). */
+  recalageTons?: boolean;
 }
 
 interface Layer {
@@ -234,6 +236,97 @@ function despill(d: Uint8ClampedArray, w: number, h: number, transparent: Uint8A
     const i = p * 4;
     const cap = Math.max(d[i + others[0]], d[i + others[1]]);
     if (d[i + dominant] > cap) d[i + dominant] = cap;
+  }
+}
+
+/**
+ * Recale les tons d'une image sur ceux de la base, canal par canal, sur place.
+ *
+ * Les images générées par IA sortent souvent un peu plus claires ou plus chaudes que la base,
+ * d'une valeur qui varie selon le ton (ombres, peau, chemise). Collée sur la base, la zone des
+ * yeux ou de la bouche apparaît alors comme une pièce plus claire. Les images étant alignées,
+ * chaque pixel de l'image a son homologue dans la base : pour chaque valeur v d'un canal, la
+ * médiane des valeurs de la base aux pixels où l'image vaut v donne la courbe de correction. Les
+ * zones réellement modifiées (bouche ouverte, main) sont minoritaires et n'influencent pas la
+ * médiane ; les paires dont l'écart s'éloigne nettement de l'écart typique sont de toute façon
+ * écartées. La courbe est lissée et rendue croissante ; seuls les pixels du masque (le personnage,
+ * sans le fond) servent au calcul, mais toute l'image est corrigée.
+ */
+export function matchTones(img: Uint8ClampedArray, base: Uint8ClampedArray, mask?: Uint8Array): void {
+  const n = Math.min(img.length, base.length) / 4;
+  const hist = new Uint32Array(256 * 256);
+  const lut = new Uint8Array(256);
+  const curve = new Float32Array(256);
+  const known = new Uint8Array(256);
+  const diffs = new Uint32Array(511);
+  for (let c = 0; c < 3; c++) {
+    // écart typique (médiane de image − base) : les paires qui s'en éloignent beaucoup viennent
+    // des zones réellement modifiées (bouche ouverte, pupilles déplacées, main) et sont écartées
+    diffs.fill(0);
+    let total = 0;
+    for (let p = 0; p < n; p++) {
+      if (mask && !mask[p]) continue;
+      diffs[img[p * 4 + c] - base[p * 4 + c] + 255]++;
+      total++;
+    }
+    if (!total) continue;
+    let d0 = 0;
+    for (let acc = 0, k = 0; k < 511; k++) {
+      acc += diffs[k];
+      if (acc >= total / 2) {
+        d0 = k - 255;
+        break;
+      }
+    }
+    hist.fill(0);
+    for (let p = 0; p < n; p++) {
+      if (mask && !mask[p]) continue;
+      const a = img[p * 4 + c];
+      const b = base[p * 4 + c];
+      if (Math.abs(a - b - d0) > 32) continue;
+      hist[a * 256 + b]++;
+    }
+    known.fill(0);
+    for (let v = 0; v < 256; v++) {
+      let total = 0;
+      for (let b = 0; b < 256; b++) total += hist[v * 256 + b];
+      if (total < 24) continue;
+      let acc = 0;
+      const half = total / 2;
+      let b = 0;
+      for (; b < 256; b++) {
+        acc += hist[v * 256 + b];
+        if (acc >= half) break;
+      }
+      curve[v] = b;
+      known[v] = 1;
+    }
+    // interpolation entre valeurs connues, décalage constant aux extrémités
+    let first = -1;
+    let last = -1;
+    for (let v = 0; v < 256; v++) if (known[v]) { if (first < 0) first = v; last = v; }
+    if (first < 0) continue; // canal sans données : inchangé
+    for (let v = 0; v < first; v++) curve[v] = v + (curve[first] - first);
+    for (let v = last + 1; v < 256; v++) curve[v] = v + (curve[last] - last);
+    let prev = first;
+    for (let v = first + 1; v <= last; v++) {
+      if (!known[v]) continue;
+      for (let u = prev + 1; u < v; u++) curve[u] = curve[prev] + ((curve[v] - curve[prev]) * (u - prev)) / (v - prev);
+      prev = v;
+    }
+    // lissage (moyenne glissante) puis croissance
+    let m = -Infinity;
+    for (let v = 0; v < 256; v++) {
+      let sum = 0;
+      let k = 0;
+      for (let u = Math.max(0, v - 4); u <= Math.min(255, v + 4); u++) {
+        sum += curve[u];
+        k++;
+      }
+      m = Math.max(m, sum / k);
+      lut[v] = Math.max(0, Math.min(255, Math.round(m)));
+    }
+    for (let p = 0; p < n; p++) img[p * 4 + c] = lut[img[p * 4 + c]];
   }
 }
 
@@ -638,6 +731,22 @@ export class Puppet {
         continue;
       }
       p.images.set(key, data);
+    }
+    // tons de chaque image recalés sur la base (images générées parfois plus claires ou plus
+    // chaudes : sinon chaque zone collée apparaît comme une pièce de teinte différente)
+    if (manifest.recalageTons !== false) {
+      const key = manifest.keyColor === null || manifest.keyColor === undefined ? undefined : manifest.keyColor === "auto" ? cornerColor(baseData.data, p.width, p.height) : hexToRgb(manifest.keyColor as string);
+      let mask: Uint8Array | undefined;
+      if (key) {
+        // le personnage seul : pixels nettement différents de la couleur du fond
+        mask = new Uint8Array(p.width * p.height);
+        const bdat = baseData.data;
+        for (let q = 0; q < mask.length; q++) {
+          const i = q * 4;
+          mask[q] = Math.max(Math.abs(bdat[i] - key[0]), Math.abs(bdat[i + 1] - key[1]), Math.abs(bdat[i + 2] - key[2])) > 64 ? 1 : 0;
+        }
+      }
+      for (const [k, d] of p.images) if (k !== "base") matchTones(d.data, baseData.data, mask);
     }
     // zones : différence avec la base
     const bd = baseData.data;
